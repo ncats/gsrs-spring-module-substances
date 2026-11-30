@@ -64,9 +64,9 @@ public class ValidationUtils {
 		//for backwards compatibility
 
 	//        l.href= GsrsLinkUtil.computeSelfLinkFor(entityLinks, Substance.class, s.getLinkingID()).getHref();
-
-		l.href= "/app/substance/" + s.getLinkingID();
-		l.text="[" + s.getLinkingID() + "]" + s.getName();
+        String linkingID = s.approvalID != null ? s.approvalID : s.refuuid;
+		l.href= "/app/substance/" + linkingID;
+		l.text="[" + linkingID + "]" + s.getName();
 		return l;
 	}
 	

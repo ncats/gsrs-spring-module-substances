@@ -12,6 +12,7 @@ import ix.ginas.models.utils.JSONEntity;
 
 import javax.persistence.*;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @Entity
 @Table(name="ix_ginas_substanceref", indexes = {@Index(name = "sub_ref_index", columnList = "refuuid")})
@@ -60,14 +61,28 @@ public class SubstanceReference extends GinasCommonSubData {
 
     public SubstanceReference () {}
     
+    /**
+     * The identifiers used to re-link this reference to its substance when the stored
+     * {@link #refuuid} no longer points to any substance in the current database.
+     *
+     * <p>The value is a comma separated list of {@code codeSystem:code} entries, one for every
+     * primary identifier of the referenced substance, for example
+     * {@code "FDA UNII:2Z5JOV1PPN,CAS:1234-56-7"}. Identifiers with a missing code system or code
+     * are skipped.</p>
+     *
+     * @return the comma separated {@code codeSystem:code} list, or {@code null} when there is no
+     *         referenced substance or it has no primary identifier
+     */
     public String getLinkingID(){
-        if(approvalID!=null){
-                return approvalID;
+        if (wrappedSubstance == null) {
+            return null;
         }
-        if(refuuid!=null){
-                return refuuid;
-        }
-        return refPname;
+        String linkingID = wrappedSubstance.getPrimaryIdentifiers()
+            .stream()
+            .filter(c -> c.codeSystem != null && c.code != null)
+            .map(c -> c.codeSystem + ":" + c.code)
+            .collect(Collectors.joining(","));
+        return linkingID.isEmpty() ? null : linkingID;
     }
 
     /**
@@ -89,11 +104,11 @@ public class SubstanceReference extends GinasCommonSubData {
     public String getName(){
     	if(refPname!=null)
     		return refPname;
-    	String rep= getLinkingID();
-    	if(rep==null){
-    		return "NO_NAME";
-    	}
-    	return rep;
+        if(approvalID!=null)
+            return approvalID;
+        if(refuuid!=null)
+            return refuuid;
+   		return "NO_NAME";
     }
 
     @Override

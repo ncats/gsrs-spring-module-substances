@@ -10,6 +10,7 @@ import ix.core.controllers.EntityFactory;
 import ix.core.models.Structure;
 import ix.core.validator.GinasProcessingMessage;
 import ix.ginas.models.v1.*;
+import ix.ginas.utils.JsonSubstanceUtils;
 
 import java.util.List;
 
@@ -71,6 +72,8 @@ public class JsonSubstanceFactory {
     }
     public static Substance internalMakeSubstance(JsonNode tree, List<GinasProcessingMessage> messages) {
 
+        JsonSubstanceUtils.index2uuid(tree);
+        JsonSubstanceUtils.relinkSubstanceReference(tree);
         JsonNode subclass = tree.get("substanceClass");
         ObjectMapper mapper = EntityFactory.EntityMapper.FULL_ENTITY_MAPPER();
 

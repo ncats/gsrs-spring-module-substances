@@ -329,6 +329,22 @@ public class Substance extends GinasCommonData implements ValidationMessageHolde
 
     }
 
+    /**
+     * Returns the codes which are primary identifiers
+     * @return
+     */
+    @JsonIgnore
+    public List<Code> getPrimaryIdentifiers(){
+
+        return codes.stream()
+                .filter(new Predicate<Code>(){
+                    public boolean test(Code c){
+                        return c.isPublic() && !c.isClassification() && "PRIMARY".equals(c.type);
+                    }
+                })
+                .collect(Collectors.toList());
+    }
+
     @OneToOne(cascade = CascadeType.ALL)
     @JsonView(BeanViews.Full.class)
     @EntityMapperOptions(linkoutInCompactView = true)
