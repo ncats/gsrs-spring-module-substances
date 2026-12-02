@@ -85,6 +85,7 @@ public class SubstanceReferenceEntityListener {
                 ref.approvalID = newRef.approvalID;
                 ref.refuuid = newRef.refuuid;
                 ref.refPname = newRef.refPname;
+                ref.linkingID = newRef.linkingID;
             }
             cache.remove(uuid);
         }

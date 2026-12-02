@@ -2,7 +2,6 @@ package gsrs.module.substance.repository;
 
 import gsrs.repository.GsrsVersionedRepository;
 import ix.ginas.models.v1.Code;
-import ix.ginas.models.v1.Name;
 import ix.ginas.models.v1.Substance;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -33,5 +32,5 @@ public interface CodeRepository extends GsrsVersionedRepository<Code, UUID> {
     
     @Query("select c.uuid from Code c")
     List<UUID> getAllIDs();
-    
+
 }

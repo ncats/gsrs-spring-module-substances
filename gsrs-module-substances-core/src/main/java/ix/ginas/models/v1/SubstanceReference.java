@@ -28,6 +28,11 @@ public class SubstanceReference extends GinasCommonSubData {
         ref.approvalID = s.approvalID;
         ref.substanceClass = Substance.SubstanceClass.reference.toString();
         ref.wrappedSubstance = s;
+        ref.linkingID = s.codes == null ? null : s.codes.stream()
+            .filter(c -> c != null && c.isPublic() && !c.isClassification() && "PRIMARY".equals(c.type))
+            .filter(c -> c.codeSystem != null && c.code != null)
+            .map(c -> c.codeSystem + ":" + c.code)
+            .collect(Collectors.joining(","));
         return ref;
     }
 
@@ -45,6 +50,10 @@ public class SubstanceReference extends GinasCommonSubData {
     @Indexable(indexed = false)
     public Substance wrappedSubstance;
 
+    @Transient
+    @Indexable(indexed = false)
+    public String linkingID;
+
     @JSONEntity(title = "Substance Name")
     @Column(length=1024)
     public String refPname;
@@ -61,29 +70,6 @@ public class SubstanceReference extends GinasCommonSubData {
 
     public SubstanceReference () {}
     
-    /**
-     * The identifiers used to re-link this reference to its substance when the stored
-     * {@link #refuuid} no longer points to any substance in the current database.
-     *
-     * <p>The value is a comma separated list of {@code codeSystem:code} entries, one for every
-     * primary identifier of the referenced substance, for example
-     * {@code "FDA UNII:2Z5JOV1PPN,CAS:1234-56-7"}. Identifiers with a missing code system or code
-     * are skipped.</p>
-     *
-     * @return the comma separated {@code codeSystem:code} list, or {@code null} when there is no
-     *         referenced substance or it has no primary identifier
-     */
-    public String getLinkingID(){
-        if (wrappedSubstance == null) {
-            return null;
-        }
-        String linkingID = wrappedSubstance.getPrimaryIdentifiers()
-            .stream()
-            .filter(c -> c.codeSystem != null && c.code != null)
-            .map(c -> c.codeSystem + ":" + c.code)
-            .collect(Collectors.joining(","));
-        return linkingID.isEmpty() ? null : linkingID;
-    }
 
     /**
      * Create a new copy of this reference without the
@@ -96,6 +82,7 @@ public class SubstanceReference extends GinasCommonSubData {
         ref.refPname =this.refPname;
         ref.approvalID = this.approvalID;
         ref.substanceClass = this.substanceClass;
+        ref.linkingID = this.linkingID;
         //this should be null anyway but make it explicit.
         ref.uuid = null;
         return ref;
