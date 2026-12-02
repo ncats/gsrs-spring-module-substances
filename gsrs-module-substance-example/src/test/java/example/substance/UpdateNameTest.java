@@ -52,11 +52,13 @@ public class UpdateNameTest extends AbstractSubstanceJpaEntityTest {
     @WithMockUser(username = "admin", roles = "Admin")
     public void updateChemicalStructureWithExistingNameOrg(){
 
+        UUID nameOrgUuid = UUID.randomUUID();
         Substance created = assertCreated(new SubstanceBuilder()
                 .asChemical()
                 .setStructureWithDefaultReference("CCO")
                 .addName("Chemical Name", n -> {
                     NameOrg org = new NameOrg();
+                    org.uuid = nameOrgUuid;
                     org.nameOrg = "MyName org";
                     n.nameOrgs.add(org);
                 })
