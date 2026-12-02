@@ -28,7 +28,6 @@ import ix.core.util.LogUtil;
 import ix.core.validator.*;
 import ix.ginas.models.GinasAccessReferenceControlled;
 import ix.ginas.models.GinasCommonData;
-import ix.ginas.models.GinasCommonSubData;
 import ix.ginas.models.v1.Linkage;
 import ix.ginas.models.v1.ChemicalSubstance;
 import ix.ginas.models.v1.Amount;
@@ -192,8 +191,20 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
 
     @Override
     protected Substance fromNewJson(JsonNode json) throws IOException {
-        return JsonSubstanceFactory.makeSubstance(json);
-
+        Substance substance = JsonSubstanceFactory.makeSubstance(json);
+        if (substance instanceof ChemicalSubstance chemical) {
+            JsonNode moieties = json.get("moieties");
+            if (moieties != null && moieties.isArray()) {
+                for (int i = 0; i < moieties.size(); i++) {
+                    JsonNode uuid = moieties.get(i).get("uuid");
+                    if (uuid != null && !uuid.isNull()) {
+                        // The flattened moiety deserializer otherwise generates this identity.
+                        chemical.getMoieties().get(i).uuid = UUID.fromString(uuid.asText());
+                    }
+                }
+            }
+        }
+        return substance;
     }
 
     @Override
@@ -350,160 +361,7 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
             return;
         }
         substance.version = "1";
-        if (substance.modifications != null) {
-            substance.modifications.uuid = null;
-        }
-        resetSubstanceOwnedGraphIds(substance);
-        if (substance instanceof ChemicalSubstance chemicalSubstance) {
-            resetChemicalGraphIds(chemicalSubstance);
-        }
-        if (substance instanceof MixtureSubstance mixtureSubstance) {
-            resetMixtureGraphIds(mixtureSubstance.mixture);
-        }
-        if (substance instanceof ProteinSubstance proteinSubstance) {
-            resetProteinGraphIds(proteinSubstance.protein);
-        }
-        if (substance instanceof PolymerSubstance polymerSubstance) {
-            resetPolymerGraphIds(polymerSubstance.polymer);
-        }
-        if (substance instanceof StructurallyDiverseSubstance structurallyDiverseSubstance) {
-            resetStructurallyDiverseGraphIds(structurallyDiverseSubstance.structurallyDiverse);
-        }
-        if (substance instanceof SpecifiedSubstanceGroup1Substance specifiedSubstanceGroup1Substance) {
-            resetSpecifiedSubstanceGraphIds(specifiedSubstanceGroup1Substance.specifiedSubstance);
-        }
-        if (substance instanceof NucleicAcidSubstance nucleicAcidSubstance) {
-            resetNucleicAcidGraphIds(nucleicAcidSubstance.nucleicAcid);
-        }
-    }
-
-    private void resetSubstanceOwnedGraphIds(Substance substance) {
-        if (substance.names != null) {
-            for (Name name : substance.names) {
-                if (name == null) {
-                    continue;
-                }
-                name.uuid = null;
-                if (name.nameOrgs != null) {
-                    for (NameOrg nameOrg : name.nameOrgs) {
-                        if (nameOrg != null) {
-                            nameOrg.uuid = null;
-                        }
-                    }
-                }
-            }
-        }
-        if (substance.codes != null) {
-            for (Code code : substance.codes) {
-                if (code != null) {
-                    code.uuid = null;
-                }
-            }
-        }
-        if (substance.notes != null) {
-            for (Note note : substance.notes) {
-                if (note != null) {
-                    note.uuid = null;
-                }
-            }
-        }
-        resetPropertyGraphIds(substance.properties);
-        resetRelationshipGraphIds(substance.relationships);
-        remapReferenceKeywords(substance, resetReferenceGraphIds(substance.references));
-        resetModificationGraphIds(substance.modifications);
-    }
-
-    private Map<String, String> resetReferenceGraphIds(List<Reference> references) {
-        Map<String, String> replacements = new LinkedHashMap<>();
-        if (references == null) {
-            return replacements;
-        }
-        for (Reference reference : references) {
-            if (reference == null || reference.uuid == null) {
-                continue;
-            }
-            UUID replacement = UUID.randomUUID();
-            replacements.put(reference.uuid.toString(), replacement.toString());
-            reference.uuid = replacement;
-        }
-        return replacements;
-    }
-
-    private void remapReferenceKeywords(Substance substance, Map<String, String> replacements) {
-        if (substance == null || replacements.isEmpty()) {
-            return;
-        }
-        for (GinasAccessReferenceControlled child : substance.getAllChildrenCapableOfHavingReferences()) {
-            if (child == null || child.getReferences() == null || child.getReferences().isEmpty()) {
-                continue;
-            }
-            Set<Keyword> remappedReferences = new LinkedHashSet<>();
-            boolean changed = false;
-            for (Keyword keyword : child.getReferences()) {
-                if (keyword == null) {
-                    continue;
-                }
-                String replacement = shouldRemapReferenceKeyword(keyword)
-                        ? replacements.get(keyword.term)
-                        : null;
-                if (replacement == null) {
-                    remappedReferences.add(keyword);
-                    continue;
-                }
-                remappedReferences.add(new Keyword(keyword.label, replacement));
-                changed = true;
-            }
-            if (changed) {
-                child.setReferences(remappedReferences);
-            }
-        }
-    }
-
-    private boolean shouldRemapReferenceKeyword(Keyword keyword) {
-        return keyword != null
-                && keyword.term != null
-                && (keyword.label == null || GinasCommonSubData.REFERENCE.equals(keyword.label));
-    }
-
-    private void resetPropertyGraphIds(List<Property> properties) {
-        if (properties == null) {
-            return;
-        }
-        for (Property property : properties) {
-            if (property == null) {
-                continue;
-            }
-            property.uuid = null;
-            resetAmountIds(property.getValue());
-            resetSubstanceReferenceIds(property.getReferencedSubstance());
-            if (property.getParameters() == null) {
-                continue;
-            }
-            for (Parameter parameter : property.getParameters()) {
-                if (parameter == null) {
-                    continue;
-                }
-                parameter.uuid = null;
-                resetAmountIds(parameter.value);
-                resetSubstanceReferenceIds(parameter.referencedSubstance);
-            }
-        }
-    }
-
-    private void resetRelationshipGraphIds(List<Relationship> relationships) {
-        if (relationships == null) {
-            return;
-        }
-        for (Relationship relationship : relationships) {
-            if (relationship == null) {
-                continue;
-            }
-            relationship.uuid = null;
-            relationship.originatorUuid = null;
-            resetAmountIds(relationship.amount);
-            resetSubstanceReferenceIds(relationship.relatedSubstance);
-            resetSubstanceReferenceIds(relationship.mediatorSubstance);
-        }
+        BulkImportPersistableGraph.prepare(substance, getEntityManager());
     }
 
     private void resetModificationGraphIds(Modifications modifications) {
@@ -916,6 +774,13 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
         return !sameJson(persistedModifications, updatedModifications);
     }
 
+    private boolean hasProteinDefinitionChange(Substance persisted, Substance updated) {
+        return persisted instanceof ProteinSubstance oldProtein
+                && updated instanceof ProteinSubstance newProtein
+                && oldProtein.protein != null && newProtein.protein != null
+                && !sameJsonWithoutAudit(oldProtein.protein, newProtein.protein);
+    }
+
     private void normalizeEmptyModificationsForDiff(Substance persisted, Substance updated) {
         if (persisted == null || updated == null
                 || !isEmptyModifications(persisted.modifications)
@@ -944,7 +809,7 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
         }
         if (persisted instanceof ProteinSubstance persistedProteinSubstance
                 && updated instanceof ProteinSubstance updatedProteinSubstance
-                && sameJson(persistedProteinSubstance.protein, updatedProteinSubstance.protein)) {
+                && sameJsonWithoutAudit(persistedProteinSubstance.protein, updatedProteinSubstance.protein)) {
             updatedProteinSubstance.setProtein(persistedProteinSubstance.protein);
         }
         if (persisted instanceof MixtureSubstance persistedMixtureSubstance
@@ -974,6 +839,14 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
 
     private boolean sameJson(Object persisted, Object updated) {
         return Objects.equals(mapper.valueToTree(persisted), mapper.valueToTree(updated));
+    }
+
+    private boolean sameJsonWithoutAudit(Object persisted, Object updated) {
+        JsonNode oldJson = mapper.valueToTree(persisted);
+        JsonNode newJson = mapper.valueToTree(updated);
+        scrubServerManagedAuditFields(oldJson);
+        scrubServerManagedAuditFields(newJson);
+        return Objects.equals(oldJson, newJson);
     }
 
     private boolean sameMoietyCollectionForDiff(List<Moiety> persistedMoieties, List<Moiety> updatedMoieties) {
@@ -1038,6 +911,8 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
                 ? (updatedChemical.getMoieties() == null ? null : new ArrayList<>(updatedChemical.getMoieties()))
                 : null;
         Modifications replacementModifications = updated.modifications;
+        Protein replacementProtein = updated instanceof ProteinSubstance updatedProteinSubstance
+                ? updatedProteinSubstance.protein : null;
         SpecifiedSubstanceGroup1 existingSpecifiedSubstance = managed instanceof SpecifiedSubstanceGroup1Substance managedSsg1
                 ? managedSsg1.specifiedSubstance
                 : null;
@@ -1163,6 +1038,10 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
                 replacedSsg1.specifiedSubstance = existingSpecifiedSubstance;
             }
             if (preserveProtein && replaced instanceof ProteinSubstance replacedProteinSubstance) {
+                // Preserve managed identities, not stale sequence values. Keeping
+                // the old Protein without reconciling its children silently loses
+                // subunit edits when the replacement path handles modifications.
+                reconcileManagedProtein(replacementProtein, existingProtein);
                 replacedProteinSubstance.setProtein(existingProtein);
             }
             if (preserveMixture && replaced instanceof MixtureSubstance replacedMixtureSubstance) {
@@ -1214,6 +1093,87 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
         }
     }
 
+    private void reconcileManagedProtein(Protein updated, Protein managed) throws IOException {
+        if (updated == null || updated == managed) {
+            return;
+        }
+        if (sameJsonWithoutAudit(managed, updated)) {
+            return;
+        }
+        List<OtherLinks> existingLinks = managed.otherLinks;
+        Map<UUID, OtherLinks> existingLinksByUuid = mapByUuid(existingLinks);
+        Glycosylation existingGlycosylation = managed.glycosylation;
+        JsonNode updatedJson = mapper.valueToTree(updated);
+        scrubServerManagedAuditFields(updatedJson);
+        if (updatedJson instanceof ObjectNode objectNode) {
+            objectNode.remove("subunits");
+            objectNode.remove("otherLinks");
+            objectNode.remove("glycosylation");
+        }
+        mapper.readerForUpdating(managed).readValue(updatedJson);
+        reconcileManagedProteinSubunits(updated, managed);
+        managed.otherLinks = replaceListContents(existingLinks,
+                reconcileManagedDirtyChildren(updated.otherLinks, existingLinksByUuid, link -> {}));
+        if (existingGlycosylation != null && updated.glycosylation != null
+                && Objects.equals(existingGlycosylation.getUuid(), updated.glycosylation.getUuid())) {
+            boolean glycosylationChanged = !sameJsonWithoutAudit(existingGlycosylation, updated.glycosylation);
+            if (glycosylationChanged) {
+                JsonNode glycosylationJson = mapper.valueToTree(updated.glycosylation);
+                scrubServerManagedAuditFields(glycosylationJson);
+                mapper.readerForUpdating(existingGlycosylation).readValue(glycosylationJson);
+                existingGlycosylation.forceUpdate();
+            }
+            managed.glycosylation = existingGlycosylation;
+        } else {
+            managed.glycosylation = updated.glycosylation;
+        }
+        managed.forceUpdate();
+    }
+
+    private void reconcileManagedProteinSubunits(Protein updated, Protein managed) throws IOException {
+        if (updated == null || updated == managed) {
+            return;
+        }
+        List<Subunit> existingSubunits = managed.subunits;
+        List<Subunit> reconciled = reconcileManagedDirtyChildren(updated.subunits,
+                mapByUuid(existingSubunits), subunit -> subunit.setParent(managed));
+        managed.setSubunits(replaceListContents(existingSubunits, reconciled));
+    }
+
+    private <T extends GinasCommonData> List<T> reconcileManagedDirtyChildren(List<T> updated,
+            Map<UUID, T> existingByUuid, java.util.function.Consumer<T> ownerSetter) throws IOException {
+        List<T> reconciled = updated == null ? null : new ArrayList<>();
+        if (updated != null) {
+            for (T child : updated) {
+                if (child == null) {
+                    continue;
+                }
+                T target = child.getUuid() == null ? null : existingByUuid.get(child.getUuid());
+                if (target == null) {
+                    target = child;
+                } else if (target != child && !sameJsonWithoutAudit(target, child)) {
+                    JsonNode childJson = mapper.valueToTree(child);
+                    scrubServerManagedAuditFields(childJson);
+                    mapper.readerForUpdating(target).readValue(childJson);
+                    target.forceUpdate();
+                }
+                ownerSetter.accept(target);
+                reconciled.add(target);
+            }
+        }
+        Set<UUID> retained = reconciled == null ? Collections.emptySet()
+                : reconciled.stream().map(GinasCommonData::getUuid).collect(Collectors.toSet());
+        for (Map.Entry<UUID, T> entry : existingByUuid.entrySet()) {
+            if (!retained.contains(entry.getKey())
+                    && EntityUtils.EntityWrapper.of(entry.getValue()).isExplicitDeletable()) {
+                // Match patch-based deletion semantics for owned children. Their
+                // removal events also remove obsolete subunit sequence documents.
+                getEntityManager().remove(entry.getValue());
+            }
+        }
+        return reconciled;
+    }
+
     private void setManagedModifications(Substance substance, Modifications modifications) {
         if (substance instanceof ProteinSubstance proteinSubstance) {
             proteinSubstance.setModifications(modifications);
@@ -1245,15 +1205,7 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
             return null;
         }
         if (existingModifications == null) {
-            updatedModifications.agentModifications = reconcileManagedAgentModifications(
-                    updatedModifications.agentModifications, Collections.emptyMap(), existingOwnedAmounts,
-                    existingOwnedSubstanceReferences, updatedModifications);
-            updatedModifications.physicalModifications = reconcileManagedPhysicalModifications(
-                    updatedModifications.physicalModifications, Collections.emptyMap(), existingPhysicalParameters,
-                    existingPhysicalParameterLists, existingPhysicalParameterAmounts, updatedModifications);
-            updatedModifications.structuralModifications = reconcileManagedStructuralModifications(
-                    updatedModifications.structuralModifications, Collections.emptyMap(), existingOwnedAmounts,
-                    existingOwnedSubstanceReferences, updatedModifications);
+            resetModificationGraphIds(updatedModifications);
             assignModificationOwners(updatedModifications);
             return updatedModifications;
         }
@@ -2275,7 +2227,57 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
 
 
     @Override
+    public CreationResult<Substance> createEntity(JsonNode newEntityJson, boolean partOfBatchLoad) {
+        Optional<UUID> requestedUuid = readSubstanceUuid(newEntityJson);
+        if (requestedUuid.isPresent() && repository.existsById(requestedUuid.get())) {
+            ValidationResponse<Substance> response = new ValidationResponse<>();
+            response.addValidationMessage(GinasProcessingMessage.ERROR_MESSAGE(
+                    "A substance with UUID \"%s\" already exists. Use an update request to change it.",
+                    requestedUuid.get()));
+            response.setValid(false);
+            return CreationResult.<Substance>builder()
+                    .created(false)
+                    .validationResponse(response)
+                    .build();
+        }
+        return super.createEntity(newEntityJson, partOfBatchLoad);
+    }
+
+    /**
+     * Reads the root substance UUID from the request JSON.
+     * Missing, blank or malformed values are treated as absent.
+     */
+    private static Optional<UUID> readSubstanceUuid(JsonNode json) {
+        if (json == null) {
+            return Optional.empty();
+        }
+        JsonNode uuidNode = json.get("uuid");
+        if (uuidNode == null || uuidNode.isNull()) {
+            return Optional.empty();
+        }
+        String text = uuidNode.asText();
+        if (text == null || !Util.isUUID(text.trim())) {
+            return Optional.empty();
+        }
+        return Optional.of(UUID.fromString(text.trim()));
+    }
+
+    private boolean isMissingUpdateTarget(JsonNode updatedEntityJson) {
+        Optional<UUID> uuid = readSubstanceUuid(updatedEntityJson);
+        return uuid.isEmpty() || !repository.existsById(uuid.get());
+    }
+
+    private static UpdateResult<Substance> notFoundUpdateResult() {
+        return UpdateResult.<Substance>builder()
+                .status(UpdateResult.STATUS.NOT_FOUND)
+                .build();
+    }
+
+    @Override
     public UpdateResult<Substance> updateEntity(JsonNode updatedEntityJson, boolean ignoreValidation) throws Exception {
+        if (isMissingUpdateTarget(updatedEntityJson)) {
+            return notFoundUpdateResult();
+        }
         ValidationResponse<Substance> validationResponse = null;
         if (!ignoreValidation) {
             validationResponse = validateEntity(updatedEntityJson, ValidatorCategory.CATEGORY_ALL());
@@ -2319,6 +2321,9 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
 
     @Override
     public UpdateResult<Substance> updateEntityWithoutValidation(JsonNode updatedEntityJson) {
+        if (isMissingUpdateTarget(updatedEntityJson)) {
+            return notFoundUpdateResult();
+        }
         return performUpdateEntity(updatedEntityJson, null);
     }
 
@@ -2338,7 +2343,9 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
                 if (validationResponse != null) {
                     builder.validationResponse(validationResponse);
                 }
+                boolean[] targetFound = {false};
                 EntityUtils.EntityWrapper<Substance> savedVersion = entityPersistAdapter.change(oKey, oldEntity -> {
+                        targetFound[0] = true;
                         EntityUtils.EntityWrapper<Substance> og = EntityUtils.EntityWrapper.of(oldEntity);
                         String oldJson = og.toFullJson();
                         builder.oldJson(oldJson);
@@ -2354,7 +2361,9 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
                         boolean usePojoPatch = sameSubstanceClass;
                         boolean chemicalDefinitionChange = hasChemicalDefinitionChange(oldEntity, updatedEntity);
                         boolean modificationsChange = hasModificationsChange(oldEntity, updatedEntity);
-                        boolean useReplacementUpdate = chemicalDefinitionChange || rootMolfileChange || modificationsChange;
+                        boolean proteinDefinitionChange = hasProteinDefinitionChange(oldEntity, updatedEntity);
+                        boolean useReplacementUpdate = chemicalDefinitionChange || rootMolfileChange
+                                || modificationsChange || proteinDefinitionChange;
                         if (usePojoPatch && useReplacementUpdate) {
                             usePojoPatch = false;
                         }
@@ -2448,10 +2457,8 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
                                 return Optional.empty();
                             }
                         } else {
-                            // NON POJOPATCH: for true chemical definition changes, merge the
-                            // updated graph directly so the root structure row is updated in
-                            // place. For the remaining cases, keep the legacy delete-and-save
-                            // behavior.
+                            // Reconcile definition/modification edits into managed
+                            // entities. Type changes retain the legacy delete-and-save path.
 
                             Substance oldValue = (Substance) oWrap.getValue();
                             normalizeUpdatedEntityForReplacement(oldValue, updatedEntity);
@@ -2506,7 +2513,10 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
                             return Optional.of(saved); //Delete & Create
                         }
                     });
-                if(savedVersion ==null){
+                if(savedVersion ==null && !targetFound[0]){
+                    // The substance disappeared after the existence check; nothing was changed.
+                    builder.status(UpdateResult.STATUS.NOT_FOUND);
+                }else if(savedVersion ==null){
                     status.setRollbackOnly();
                 }else {
                     //IDK?

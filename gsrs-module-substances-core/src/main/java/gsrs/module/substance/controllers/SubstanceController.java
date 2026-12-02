@@ -31,6 +31,10 @@ import javax.imageio.ImageIO;
 
 import gov.nih.ncats.molwitch.*;
 import gov.nih.ncats.structureIndexer.StructureIndexer;
+import gsrs.module.substance.scrubbers.basic.BasicSubstanceScrubber;
+import gsrs.module.substance.scrubbers.basic.BasicSubstanceScrubberParameters;
+import gsrs.module.substance.services.SubstanceUuidCheckService;
+import gsrs.security.canEditData;
 import ix.ginas.models.utils.MavenUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.constraints.NotBlank;
@@ -182,7 +186,7 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
 
     @Autowired
     @Qualifier("legacyJsonMapper")
-    private JsonMapper objectMapper;
+    private JsonMapper jsonMapper;
 
     private static final int MAX_NAME_STANDARDIZATION_INPUT_LENGTH = 500;
 
@@ -938,13 +942,11 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
         Optional.ofNullable(body.getFirst("fdim")).map(s->Integer.parseInt(s)).ifPresent(c->rb.fdim(c));
         Optional.ofNullable(body.getFirst("field")).ifPresent(c->rb.field(c));
         Optional.ofNullable(body.getFirst("seqType")).ifPresent(c->rb.seqType(c));
-//        Optional.ofNullable(body.getFirst("searchType")).map(s->SequenceSearchType.valueOf(s)).ifPresent(c->rb.searchType(c));
         Optional.ofNullable(body.getFirst("order")).ifPresent(c->rb.order(c));
 
 
 
         //TODO: TP: I'm not sure these are actually used, may want to remove all mentions entirely
-//        Optional.ofNullable(body.getFirst("identity")).map(s->Double.parseDouble(s)).ifPresent(c->rb.identity(c));
         Optional.ofNullable(body.getFirst("type")).map(s->SequenceIndexer.CutoffType.valueOfOrDefault(s)).ifPresent(c->rb.type(c));
 
 
@@ -1002,7 +1004,7 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
         try {
             String payload = ChemCleaner.getCleanMolfile(mol);
             List<Structure> moieties = new ArrayList<>();
-            ObjectNode node = objectMapper.createObjectNode();
+            ObjectNode node = jsonMapper.createObjectNode();
             try {
                 Structure struc = structureProcessor.taskFor(payload)
                         .components(moieties)
@@ -1024,17 +1026,17 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
                 }
 
 
-                ArrayNode an = objectMapper.createArrayNode();
+                ArrayNode an = jsonMapper.createArrayNode();
                 for (Structure m : moieties) {
                     saveTempStructure(m);
-                    ObjectNode on = objectMapper.valueToTree(m);
+                    ObjectNode on = jsonMapper.valueToTree(m);
                     Amount c1 = Moiety.intToAmount(m.count);
-                    JsonNode amt = objectMapper.valueToTree(c1);
+                    JsonNode amt = jsonMapper.valueToTree(c1);
                     on.set("countAmount", amt);
                     an.add(on);
                 }
                 saveTempStructure(struc);
-                node.set("structure", objectMapper.valueToTree(struc));
+                node.set("structure", jsonMapper.valueToTree(struc));
                 node.set("moieties", an);
                 if( appendFeatures) {
                     log.trace("going to append nitrosamine features");
@@ -1049,8 +1051,9 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
                     Structure struc = structureProcessor.instrument(su.structure, null, false);
                     saveTempStructure(struc);
                     su._structure = struc;
+                    log.trace("SRU type {}; mwt: {}", su.type, struc.getMwt());
                 }
-                node.set("structuralUnits", objectMapper.valueToTree(o));
+                node.set("structuralUnits", jsonMapper.valueToTree(o));
             } catch (Throwable e) {
                 e.printStackTrace();
                 log.error("Can't enumerate polymer", e);
@@ -1090,7 +1093,7 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
         try {
             String payload = ChemCleaner.getCleanMolfile(mol);
             List<Structure> moieties = new ArrayList<>();
-            ObjectNode node = objectMapper.createObjectNode();
+            ObjectNode node = jsonMapper.createObjectNode();
             try {
                 Structure struc = structureProcessor.taskFor(payload)
                         .components(moieties)
@@ -1111,18 +1114,18 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
                     struc.molfile=simpStd.standardize(struc.molfile);
                 }
 
-                ArrayNode an = objectMapper.createArrayNode();
+                ArrayNode an = jsonMapper.createArrayNode();
                 for (Structure m : moieties) {
                     saveTempStructure(m);
-                    ObjectNode on = objectMapper.valueToTree(m);
+                    ObjectNode on = jsonMapper.valueToTree(m);
                     Amount c1 = Moiety.intToAmount(m.count);
-                    JsonNode amt = objectMapper.valueToTree(c1);
+                    JsonNode amt = jsonMapper.valueToTree(c1);
                     on.set("countAmount", amt);
                     an.add(on);
                 }
                 //TODO: fill in calculation
                 //saveTempStructure(struc);
-                node.set("structure", objectMapper.valueToTree(struc));
+                node.set("structure", jsonMapper.valueToTree(struc));
                 node.set("moieties", an);
                 appendFeatureStuff(struc.toChemical(), node);
 
@@ -1837,20 +1840,8 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
 
 
     public static boolean hasRGroups(Chemical c){
-//		return c.atoms()
-//				.filter(a-> a.getRGroupIndex().isPresent()).findAny().isPresent();
-
-//		else{
-//			//r=true;
-//			if(ca.getAlias().startsWith("_")){
-//				ca.setRgroupIndex(Integer.parseInt(ca.getAlias().replace("_R", "")));
-//				ca.setAlias(ca.getAlias().replace("_",""));
-//				r= true;
-//			}
-//		}
         boolean r=false;
 
-        
         for(Atom ca:c.getAtoms()){
             if(ca.getRGroupIndex().isPresent()){
                 r= true;
@@ -1861,7 +1852,7 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
                 if(alias.startsWith("_R")){
                     ca.setRGroup(Integer.parseInt(alias.replace("_R", "")));
                     r= true;
-                }else if(alias.startsWith("R")){
+                }else if(alias.startsWith("R") && alias.length()>1){
                     ca.setRGroup(Integer.parseInt(alias.replace("R", "")));
                     r= true;
                 }
@@ -2017,7 +2008,7 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
         allDataSettings.setExporterSettings(JsonNodeFactory.instance.objectNode());
         allDataSettings.setExporterKey("ALL_DATA");
         allDataSettings.setEntityClass("ix.ginas.models.v1.Substance");
-        Text allItems = new Text("settings", objectMapper.writeValueAsString(allDataSettings));
+        Text allItems = new Text("settings", jsonMapper.writeValueAsString(allDataSettings));
         allItems.id=0l;
         items.add(allItems);
 
@@ -2031,7 +2022,7 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
         publicDataSettings.setExporterSettings(JsonNodeFactory.instance.objectNode());
         publicDataSettings.setExporterKey("PUBLIC_DATA_ONLY");
         publicDataSettings.setEntityClass("ix.ginas.models.v1.Substance");
-        Text publicItems = new Text("settings", objectMapper.writeValueAsString(publicDataSettings));
+        Text publicItems = new Text("settings", jsonMapper.writeValueAsString(publicDataSettings));
         publicItems.id=-1l;
         items.add(publicItems);
         return items;
@@ -2083,10 +2074,10 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
     private void appendFeatureStuff(Chemical chemical, ObjectNode topLevelNode ) throws Exception {
         log.trace("in appendFeatureStuff");
         List<Map<String, String>> featureList = FeatureUtils.calculateFeatures(chemical);
-        ObjectNode allFeatures = objectMapper.createObjectNode();
-        ArrayNode featureArrayNode = objectMapper.createArrayNode();
+        ObjectNode allFeatures = jsonMapper.createObjectNode();
+        ArrayNode featureArrayNode = jsonMapper.createArrayNode();
         featureList.forEach(features ->{
-            ObjectNode oneSet = objectMapper.createObjectNode();
+            ObjectNode oneSet = jsonMapper.createObjectNode();
             features.entrySet().forEach(f-> oneSet.put(f.getKey(), f.getValue()));
             featureArrayNode.add(oneSet);
         });
@@ -2232,6 +2223,42 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
                 "structure-indexer");
         info.put("structure indexer", indexerInfo);
         return new ResponseEntity<>(info, HttpStatus.OK);
+    }
+
+    @canEditData
+    @PostGsrsRestApiMapping("/@resetUuids")
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    public ResponseEntity<Object> resetUuidsInEntity(@RequestBody JsonNode substanceJson,
+                                               @RequestParam Map<String, String> queryParameters) {
+        Substance substance = JsonSubstanceFactory.makeSubstance(substanceJson);
+        BasicSubstanceScrubberParameters parameters = new BasicSubstanceScrubberParameters();
+        parameters.setApprovalIdCleanupRemoveApprovalId(true);
+        BasicSubstanceScrubber scrubber = new BasicSubstanceScrubber(parameters);
+        Substance substanceWithReassignedUuids = scrubber.reassignUuids(substance);
+
+        if(queryParameters.get("keepApprovalID") == null || queryParameters.get("keepApprovalID").equalsIgnoreCase("FALSE")) {
+            substanceWithReassignedUuids = scrubber.scrubApprovalId(substanceWithReassignedUuids);
+            log.trace("scrubbed out approval ID");
+        }
+
+        if(queryParameters.get("keepNumericIds") == null || queryParameters.get("keepNumericIds").equalsIgnoreCase("FALSE") ) {
+            JsonNode copy = EntityFactory.EntityMapper
+                .FULL_ENTITY_MAPPER()
+                .valueToTree(substanceWithReassignedUuids);
+            BasicSubstanceScrubber.removeNumericIds(copy);
+            return new ResponseEntity<>(copy, HttpStatus.OK);
+        }
+        return new ResponseEntity<>(substanceWithReassignedUuids, HttpStatus.OK);
+    }
+
+    @PostGsrsRestApiMapping("/@hasDuplicateUuid")
+    public ResponseEntity<Object> entityHasDuplicateUuid(@RequestBody JsonNode substanceJson,
+                                                     @RequestParam Map<String, String> queryParameters) {
+        Substance substance = JsonSubstanceFactory.makeSubstance(substanceJson);
+        SubstanceUuidCheckService checkService = new SubstanceUuidCheckService();
+        AutowireHelper.getInstance().autowireAndProxy(checkService);
+        Boolean hasDuplicate = checkService.doesAnyUuidExist(substance);
+        return new ResponseEntity<>(hasDuplicate, HttpStatus.OK);
     }
 
     private Map createClassInfoMap(Class<?> classOfInterest, String groupId, String artifactId) {
