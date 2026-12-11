@@ -145,10 +145,9 @@ class ReIndexAllTest {
                                        UUID reindexId,
                                        long totalCount) throws Exception {
         Class<?> progressClass = Class.forName("gsrs.module.substance.services.ReindexFromBackups$TaskProgress");
-        Constructor<?> constructor = progressClass.getDeclaredConstructor(
-                SchedulerPlugin.TaskListener.class, UUID.class, long.class, long.class);
+        Constructor<?> constructor = progressClass.getDeclaredConstructor(SchedulerPlugin.TaskListener.class, long.class);
         constructor.setAccessible(true);
-        return constructor.newInstance(listener, reindexId, totalCount, 0L);
+        return constructor.newInstance(listener, totalCount);
     }
 
     private static class FakeReindexEvent implements ReindexOperationEvent {
