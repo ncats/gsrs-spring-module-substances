@@ -14,6 +14,7 @@
         <module>gsrs-module-substances-tests</module>
         <module>gsrs-ncats-substance-extension</module>
         <module>gsrs-module-substances-data-exchange</module>
+        <module>gsrs-jmespath-substance-extension</module>
         <module>gsrs-ema-fhir-substance-extension</module>
     </modules>
 
