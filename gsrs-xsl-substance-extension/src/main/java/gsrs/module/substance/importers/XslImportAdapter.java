@@ -6,12 +6,11 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import gsrs.imports.ImportAdapter;
 import gsrs.json.JsonEntityUtil;
-import gsrs.module.substance.repository.SubstanceRepository;
 import gsrs.module.substance.utils.XslParameterUtils;
 
 import ix.ginas.models.v1.Substance;
-import ix.ginas.models.v1.SubstanceReference;
 import ix.ginas.utils.JsonSubstanceFactory;
+import ix.ginas.utils.JsonSubstanceUtils;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -42,8 +41,6 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Map;
-import java.util.Optional;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -75,16 +72,12 @@ public class XslImportAdapter implements ImportAdapter<Substance> {
     @Autowired
     private PlatformTransactionManager platformTransactionManager;
 
-    @Autowired
-    private SubstanceRepository substanceRepository;
-
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     /**
-     * Matches a colon bounded by non-whitespace on both sides: the separator of
-     * a {@code <codeSystem>:<code>} linking identifier.
+     * Name of the reference property holding the linking identifier.
      */
-    private static final Pattern LINKING_ID_SEPARATOR = Pattern.compile("\\S:\\S");
+    private static final String LINKING_ID_FIELD = "linkingID";
 
     private String templateFile;
     private String inputFormat = "JSON";
@@ -255,7 +248,10 @@ public class XslImportAdapter implements ImportAdapter<Substance> {
 
     private Substance convertJsonNode(JsonNode node) {
         remapCodeSystems(node);
-        resolveSubstanceReferences(node);
+        remapLinkingIDCodeSystems(node);
+        // Remove this call to index2uuid and relinkSubstanceReference, as they are already called in JsonSubstanceFactory.makeSubstance after merging changes from ep_linkingid branch.
+        JsonSubstanceUtils.index2uuid(node);
+        JsonSubstanceUtils.relinkSubstanceReference(node);
         Substance substance = JsonSubstanceFactory.makeSubstance(node);
         return JsonEntityUtil.fixOwners(substance, true);
     }
@@ -294,85 +290,61 @@ public class XslImportAdapter implements ImportAdapter<Substance> {
     }
 
     /**
-     * Walks the parsed GSRS JSON and resolves every substance reference that
-     * carries a {@code linkingID} of the form {@code <codeSystem>:<code>}.
+     * Walks the parsed GSRS JSON and applies the configured code system
+     * remapping to every {@code linkingID} value.
      *
-     * <p>The referenced substance is looked up by the code in the code system
-     * and the reference's {@code refuuid}, {@code approvalID} and
-     * {@code refPname} are overwritten with the resolved values. This runs
-     * before {@link JsonSubstanceFactory} parses the JSON, because the model has
-     * no {@code linkingID} field to carry the value through.</p>
+     * <p>A {@code linkingID} is a comma separated list of
+     * {@code <codeSystem>:<code>} entries. Each entry having a configured
+     * replacement is rewritten, so {@code "UNII:2Z5JOV1PPN"} becomes
+     * {@code "FDA UNII:2Z5JOV1PPN"} when {@code {"UNII": "FDA UNII"}} is
+     * configured. Entries without a colon are left untouched.</p>
+     *
+     * <p>The remapping has to happen before
+     * {@link JsonSubstanceUtils#relinkSubstanceReference(JsonNode)} resolves
+     * the references, because that method looks the codes up by code system
+     * name.</p>
      *
      * @param node the parsed record, may be {@code null}
      */
-    private void resolveSubstanceReferences(JsonNode node) {
-        if (node == null || substanceRepository == null) {
+    private void remapLinkingIDCodeSystems(JsonNode node) {
+        if (node == null || codeSystemMappings.isEmpty()) {
             return;
         }
         if (node.isObject()) {
-            JsonNode linkingID = node.get("linkingID");
+            JsonNode linkingID = node.get(LINKING_ID_FIELD);
             if (linkingID != null && linkingID.isTextual()) {
-                resolveSubstanceReference((ObjectNode) node, linkingID.asText());
+                String remapped = remapLinkingID(linkingID.asText());
+                if (!remapped.equals(linkingID.asText())) {
+                    ((ObjectNode) node).put(LINKING_ID_FIELD, remapped);
+                }
             }
         }
-        node.forEach(this::resolveSubstanceReferences);
+        node.forEach(this::remapLinkingIDCodeSystems);
     }
 
     /**
-     * Resolves a single substance reference from its {@code linkingID}.
+     * Applies the configured code system remapping to every entry of a
+     * {@code linkingID} value.
      *
-     * <p>Only values of the form {@code <codeSystem>:<code>} are resolved. A
-     * {@code linkingID} can also be an ordinary GSRS-derived identifier — a
-     * uuid, an approval id or a substance name — and is then left untouched.
-     * A name may itself contain a colon, but rarely one bounded by
-     * non-whitespace on both sides, so the separator is recognised with
-     * {@link #LINKING_ID_SEPARATOR} rather than by the first colon.</p>
-     *
-     * @param reference the JSON object holding the reference
-     * @param linkingID the {@code <codeSystem>:<code>} value
+     * @param linkingID the comma separated {@code <codeSystem>:<code>} list
+     * @return the remapped list, or the input when no entry changes
      */
-    private void resolveSubstanceReference(ObjectNode reference, String linkingID) {
-        Matcher separator = LINKING_ID_SEPARATOR.matcher(linkingID);
-        if (!separator.find()) {
-            return;
+    private String remapLinkingID(String linkingID) {
+        String[] entries = linkingID.split(",", -1);
+        boolean changed = false;
+        for (int i = 0; i < entries.length; i++) {
+            int separator = entries[i].indexOf(':');
+            if (separator < 0) {
+                continue;
+            }
+            String codeSystem = entries[i].substring(0, separator).trim();
+            String remapped = remapCodeSystem(codeSystem);
+            if (!remapped.equals(codeSystem)) {
+                entries[i] = remapped + ":" + entries[i].substring(separator + 1);
+                changed = true;
+            }
         }
-        int index = separator.start() + 1;
-        String codeSystem = remapCodeSystem(linkingID.substring(0, index).trim());
-        String code = linkingID.substring(index + 1).trim();
-        SubstanceReference resolved = findReferenceByCode(code, codeSystem);
-        if (resolved == null) {
-            log.warn("No substance found for code '{}' in code system '{}'; leaving the reference unchanged.", code, codeSystem);
-            return;
-        }
-        if (resolved.refuuid != null) {
-            reference.put("refuuid", resolved.refuuid);
-        }
-        if (resolved.approvalID != null) {
-            reference.put("approvalID", resolved.approvalID);
-        } else {
-            reference.remove("approvalID");
-        }
-        if (resolved.refPname != null) {
-            reference.put("refPname", resolved.refPname);
-        } else {
-            reference.remove("refPname");
-        }
-    }
-
-    /**
-     * Finds the reference of the substance carrying the given code in the given
-     * code system.
-     *
-     * @param code       the code value
-     * @param codeSystem the code system name
-     * @return the resolved reference, or {@code null} when no substance matches
-     */
-    private SubstanceReference findReferenceByCode(String code, String codeSystem) {
-        Optional<SubstanceRepository.SubstanceSummary> summary =
-            substanceRepository.findByCodes_CodeAndCodes_CodeSystem(code, codeSystem)
-                .stream()
-                .findFirst();
-        return summary.map(SubstanceRepository.SubstanceSummary::toSubstanceReference).orElse(null);
+        return changed ? String.join(",", entries) : linkingID;
     }
 
     private String readInputStreamAsString(InputStream is) {
