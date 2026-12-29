@@ -48,14 +48,11 @@ public class NucleicAcidValidationTest extends AbstractSubstanceJpaEntityTest {
                     .buildJson();
 
             ValidationResponse<Substance> response = substanceEntityService.validateEntity(sub);
-//            System.out.println(response.getMessages());
             assertFalse(response.isValid());
 
             assertTrue(response.getValidationMessages().stream()
                     .filter(m->m.getMessageType() == ValidationMessage.MESSAGE_TYPE.ERROR &&  m.getMessage().contains("at least 1 subunit"))
                     .findAny().isPresent());
-
-
 
     }
 
@@ -73,6 +70,25 @@ public class NucleicAcidValidationTest extends AbstractSubstanceJpaEntityTest {
             Assertions.assertEquals(1, response.getValidationMessages().stream()
                     .filter(m->m.getMessageType() == ValidationMessage.MESSAGE_TYPE.WARNING &&  m.getMessage().contains("Warning - Nucleic Acid substances usually have at least 1 subunit, but zero subunits were found here.  This is discouraged and is only allowed for records labelled as incomplete"))
                     .count());
+    }
+
+    @Test
+    public void doNotFlagDuplicateSubunits() throws Exception{
+        String dnaSequence = "AATTAGGG";
+        Substance substance = new NucleicAcidSubstanceBuilder()
+                .addName("name")
+                .addDnaSubunit(dnaSequence)
+                .addDnaSubunit(dnaSequence)
+                .build();
+        substance.definitionLevel = Substance.SubstanceDefinitionLevel.INCOMPLETE;
+        JsonNode sub =substance.toFullJsonNode();
+
+        ValidationResponse<Substance> response = substanceEntityService.validateEntity(sub);
+        assertTrue(response.isValid());
+
+        Assertions.assertEquals(0, response.getValidationMessages().stream()
+                .filter(m->m.getMessageType() == ValidationMessage.MESSAGE_TYPE.WARNING )
+                .count());
     }
 
     private void assertArrayNotEquals(byte[] expecteds, byte[] actuals) {

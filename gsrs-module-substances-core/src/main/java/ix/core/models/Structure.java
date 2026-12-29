@@ -12,7 +12,7 @@ import ix.core.chem.Chem;
 import ix.core.chem.ChemCleaner;
 import ix.core.validator.GinasProcessingMessage;
 import ix.ginas.models.converters.StereoConverter;
-import ix.ginas.models.converters.TrimmedUUIDJavaType;
+import ix.ginas.models.converters.StructureUUIDJavaType;
 import ix.ginas.models.generators.NullUUIDGeneratedValue;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.annotations.JavaType;
@@ -45,8 +45,7 @@ public class Structure extends BaseModel {
     @Id
     @NullUUIDGeneratedValue
     @GeneratedValue
-    // Maintain backwards compatibility with legacy GSRS varchar UUID storage.
-    @JavaType(TrimmedUUIDJavaType.class)
+    @JavaType(StructureUUIDJavaType.class)
     @Column(length =40, updatable = false)
     public UUID id;
 

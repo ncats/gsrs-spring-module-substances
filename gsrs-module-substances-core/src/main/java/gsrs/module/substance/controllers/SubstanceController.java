@@ -1452,7 +1452,7 @@ public class SubstanceController extends EtagLegacySearchEntityController<Substa
             } else if (s2r.getSubstanceKey() != null) {
                 Key k = s2r.getSubstanceKey();
                 Map<String,Object> props = gsrscache.getMatchingContextByContextID(contextId, k.toRootKey());
-                amaps = (int[]) props.getOrDefault("atomMaps", null);
+                amaps = props == null ? null : (int[]) props.getOrDefault("atomMaps", null);
             }
         }
 

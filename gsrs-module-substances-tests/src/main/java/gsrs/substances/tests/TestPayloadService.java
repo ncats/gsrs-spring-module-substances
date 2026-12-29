@@ -49,6 +49,11 @@ public class TestPayloadService implements PayloadService {
     }
 
     @Override
+    public Payload createPayload(String name, String mime, InputStream content, PayloadPersistType persistType, boolean persistFile) throws IOException {
+        return null;
+    }
+
+    @Override
     public synchronized Optional<InputStream> getPayloadAsInputStream(Payload payload) throws IOException {
         File f = nameMap.get(payload.name);
         if(f ==null) {

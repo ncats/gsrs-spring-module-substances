@@ -1,34 +1,25 @@
 package ix.ginas.utils.validation.validators;
 
 import gov.nih.ncats.common.Tuple;
-import gov.nih.ncats.common.stream.StreamUtil;
-import gsrs.legacy.GsrsSearchService;
-import gsrs.legacy.LegacyGsrsSearchService;
 import gsrs.module.substance.controllers.SubstanceLegacySearchService;
-import gsrs.module.substance.repository.NucleicAcidSubstanceRepository;
 import gsrs.module.substance.repository.ReferenceRepository;
-import gsrs.module.substance.repository.SubstanceRepository;
-import gsrs.module.substance.services.SubstanceSequenceSearchService;
-import ix.core.models.Payload;
-
 import ix.core.search.SearchRequest;
 import ix.core.search.SearchResult;
-import ix.core.search.SearchResultContext;
 import ix.core.validator.GinasProcessingMessage;
 import ix.core.validator.ValidatorCallback;
 import ix.ginas.models.v1.*;
 import ix.ginas.utils.NucleicAcidUtils;
 import ix.ginas.utils.validation.AbstractValidatorPlugin;
 import ix.ginas.utils.validation.ValidationUtils;
-import ix.seqaln.SequenceIndexer.CutoffType;
-
 import lombok.extern.slf4j.Slf4j;
 import org.jcvi.jillion.core.residue.nt.NucleotideSequence;
 import org.springframework.beans.factory.annotation.Autowired;
 
-
 import java.io.IOException;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -44,13 +35,7 @@ import java.util.stream.Stream;
 public class NucleicAcidValidator extends AbstractValidatorPlugin<Substance> {
 
     @Autowired
-    private SubstanceSequenceSearchService sequenceSearchService;
-
-    @Autowired
     private SubstanceLegacySearchService searchService;
-
-    @Autowired
-    private NucleicAcidSubstanceRepository substanceRepository;
 
     @Autowired
     private ReferenceRepository referenceRepository;
@@ -172,17 +157,10 @@ public class NucleicAcidValidator extends AbstractValidatorPlugin<Substance> {
     private void validateSequence(NucleicAcidSubstance s, ValidatorCallback callback){
         List<Subunit> subunits = s.nucleicAcid.getSubunits();
 
-        Set<String> seen = new HashSet<>();
         for(Subunit subunit : subunits){
             if(subunit.sequence ==null || subunit.sequence.trim().isEmpty()){
                //skip here we do the real check above
                 continue;
-            }
-            if(!seen.add(subunit.sequence)){
-                //should we remove as applicable change?
-            	//TP: I'm not sure we should even warn about duplicates within a record, tbh. At least with proteins,
-            	//it's quite common to have subunits that are identical in sequence within the same record.
-                callback.addMessage(GinasProcessingMessage.WARNING_MESSAGE("Duplicate subunit at index %s", subunit.subunitIndex));
             }
 
             try {
@@ -199,31 +177,6 @@ public class NucleicAcidValidator extends AbstractValidatorPlugin<Substance> {
 
     }
 
-//    private Stream<Search> searchForMatches(String seq){
-//        try {
-//            SubstanceSequenceSearchService.SanitizedSequenceSearchRequest sanitizedRequest = SubstanceSequenceSearchService.SequenceSearchRequest.builder()
-//                    .seqType("NucleicAcid")
-//                    .type(CutoffType.GLOBAL)
-//                    .q(seq)
-//                    .build().sanitize();
-//            SearchResultContext resultContext= sequenceSearchService
-//                    .search(sanitizedRequest);
-//            resultContext.getDeterminedFuture().get();
-//            SearchRequest request = new SearchRequest.Builder()
-//                    .subset(resultContext.getResults())
-//                    .options(sanitizedRequest.)
-//                    .skip(0)
-//                    .top(resultContext.getResults().size())
-//                    .query(seq)
-//                    .build();
-//             resultContext.getFocused(sanitizedRequest.getTop(), sanitizedRequest.getSkip(), sanitizedRequest.getFdim(), sanitizedRequest.getField())
-//                     .getAdapted(request).;
-//        }catch(Exception e){
-//            e.printStackTrace();
-//            return Stream.empty();
-//        }
-//    }
-    
     private void validateSequenceDuplicates(
             NucleicAcidSubstance nucleicAcidSubstance, ValidatorCallback callback) {
 
@@ -244,9 +197,6 @@ public class NucleicAcidValidator extends AbstractValidatorPlugin<Substance> {
          		   Subunit su=subs.get(0);
          		   String suSet = subs.stream().map(su1->su1.subunitIndex+"").collect(Collectors.joining(","));
          		   
-//         	   Payload payload = _payload.get()
-//         			                     .createPayload("Sequence Search","text/plain", su.sequence);
-//
                 List<Function<String,List<Tuple<Double,Tuple<NucleicAcidSubstance, Subunit>>>>> searchers = new ArrayList<>();
 
                 //Simplified searcher, using lucene direct index
@@ -266,31 +216,7 @@ public class NucleicAcidValidator extends AbstractValidatorPlugin<Substance> {
                 		return new ArrayList<>();
                 	}
                 });
-                /*
-                //Traditional searcher using sequence indexer
-                searchers.add(seq->{
-                    return searchForMatches(seq)
-                            //katzelda May 2021: this commented out block should be handled by the search service
-//                     .map(suResult->{
-//                         if(suResult ==null){
-//                             return Tuple.of("ignore", Optional.empty());
-//                         }
-//                    	 return Tuple.of(suResult.score,substanceRepository.findNucleicAcidSubstanceByNucleicAcid_Subunits_Uuid(suResult.id));
-//                     })
-//                     .filter(op->op.v().isPresent())
-//                     .map(Tuple.vmap(opT->opT.get()))
-//                     .filter(t->!t.v().k().getOrGenerateUUID().equals(nucleicAcidSubstance.getOrGenerateUUID()))
-//                     .filter(t->(t.v().k() instanceof NucleicAcidSubstance))
-//                     .map(t->{
-//                    	 //TODO: could easily be cleaned up.
-//                    	 NucleicAcidSubstance ps=(NucleicAcidSubstance)t.v().k();
-//                    	 return Tuple.of(t.k(), Tuple.of(ps, t.v().v()));
-//                     })
-                     //TODO: maybe sort by the similarity?
-                     .collect(Collectors.toList());
-                }
-                );
-*/
+
                 searchers.stream()
                          .map(searcher->searcher.apply(su.sequence))
                          .filter(suResults->!suResults.isEmpty())
@@ -298,15 +224,6 @@ public class NucleicAcidValidator extends AbstractValidatorPlugin<Substance> {
                          .findFirst()
                          .ifPresent(suResults->{
                              List<GinasProcessingMessage.Link> links = new ArrayList<>();
-//                             GinasProcessingMessage.Link l = new GinasProcessingMessage.Link();
-//                             /*
-//                             Call call = ix.ginas.controllers.routes.GinasApp
-//                                     .substances(payload.id.toString(), 16,1);
-//                             l.href = call.url() + "&type=sequence&identity=" + SubstanceFactory.SEQUENCE_IDENTITY_CUTOFF + "&identityType=SUB&seqType=NucleicAcid";
-//                             */
-//                             l.text = "(Perform similarity search on subunit ["
-//                                     + su.subunitIndex + "])";
-
                              String msgMod = "is 1 substance";
                              if(suResults.size()>1){
                                     msgMod = "are " + suResults.size() + " substances";
@@ -314,7 +231,6 @@ public class NucleicAcidValidator extends AbstractValidatorPlugin<Substance> {
 
                              GinasProcessingMessage dupMessage = GinasProcessingMessage
                                      .WARNING_MESSAGE("There %s with a similar sequence to subunit [%s]:", msgMod, suSet);
-//                             dupMessage.addLink(l);
 
                              suResults.stream()
                                       .map(t->t.withKSortOrder(d->d))

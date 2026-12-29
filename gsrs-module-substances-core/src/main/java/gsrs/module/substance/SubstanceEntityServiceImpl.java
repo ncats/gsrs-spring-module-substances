@@ -2350,6 +2350,16 @@ public class SubstanceEntityServiceImpl extends AbstractGsrsEntityService<Substa
                         String oldJson = og.toFullJson();
                         builder.oldJson(oldJson);
 
+                        // Audit fields are stripped from incoming JSON. Restore the stored
+                        // values before either diffing or copying the replacement object;
+                        // update auditing only repopulates the last-edited fields.
+                        updatedEntity.created = oldEntity.created;
+                        updatedEntity.createdBy = oldEntity.createdBy;
+                        updatedEntity.lastEdited = oldEntity.lastEdited;
+                        updatedEntity.lastEditedBy = oldEntity.lastEditedBy;
+                        updatedEntity.approved = oldEntity.approved;
+                        updatedEntity.approvedBy = oldEntity.approvedBy;
+
                         EntityUtils.EntityWrapper<Substance> oWrap = EntityUtils.EntityWrapper.of(oldEntity);
                         EntityUtils.EntityWrapper<Substance> nWrap = EntityUtils.EntityWrapper.of(updatedEntity);
 
